@@ -31,6 +31,8 @@ import {
     TRACK_UPDATED
 } from '../../base/tracks/actionTypes';
 import { isLocalTrackMuted } from '../../base/tracks/functions.native';
+import { isAudioMuteButtonDisabled } from '../../toolbox/functions.native';
+import { muteLocal } from '../../video-menu/actions.native';
 
 import CallKit from './CallKit';
 import ConnectionService from './ConnectionService';
@@ -114,6 +116,7 @@ function _appWillMount({ dispatch, getState }: IStore, next: Function, action: A
     };
 
     const delegate = {
+        _onPerformDisconnectAction,
         _onPerformSetMutedCallAction,
         _onPerformEndCallAction
     };
@@ -355,6 +358,45 @@ function _handleConnectionServiceFailure(state: IReduxState) {
             // Set the desired audio mode, since we just reset the whole thing.
             AudioMode.setMode(AudioMode.IN_CALL);
         }
+    }
+}
+
+/**
+ * Handles ConnectionService's event {@code disconnect}: the system asks to end
+ * the call, for example because the call button of a Bluetooth headset was
+ * pressed. While the conference is joined, the local audio mute is toggled
+ * like with the toolbar's mute button and the call is kept. Otherwise the call
+ * is ended.
+ *
+ * @param {Object} event - The details of the ConnectionService event
+ * {@code disconnect}.
+ * @returns {void}
+ */
+function _onPerformDisconnectAction({ callUUID }: { callUUID: string; }) {
+    // @ts-ignore
+    const { dispatch, getState } = this; // eslint-disable-line @typescript-eslint/no-invalid-this
+    const state = getState();
+    const { conference, leaving } = state['features/base/conference'];
+
+    if (conference && conference !== leaving && conference.callUUID === callUUID) {
+        if (!isAudioMuteButtonDisabled(state)) {
+            const muted = isLocalTrackMuted(state['features/base/tracks'], MEDIA_TYPE.AUDIO);
+
+            dispatch(muteLocal(!muted, MEDIA_TYPE.AUDIO));
+        }
+
+        return;
+    }
+
+    // The native side keeps the call until it is ended explicitly.
+    CallIntegration.endCall(callUUID);
+
+    const currentConference = getCurrentConference(state);
+
+    if (currentConference?.callUUID === callUUID) {
+        delete currentConference.callUUID;
+
+        dispatch(appNavigate(undefined));
     }
 }
 

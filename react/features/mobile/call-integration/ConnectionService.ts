@@ -13,7 +13,7 @@ if (RNConnectionService) {
             return [
                 eventEmitter.addListener(
                     'org.jitsi.meet:features/connection_service#disconnect',
-                    delegate._onPerformEndCallAction,
+                    delegate._onPerformDisconnectAction,
                     context),
                 eventEmitter.addListener(
                     'org.jitsi.meet:features/connection_service#abort',

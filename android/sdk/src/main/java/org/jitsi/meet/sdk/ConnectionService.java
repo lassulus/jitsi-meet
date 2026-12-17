@@ -348,7 +348,11 @@ public class ConnectionService extends android.telecom.ConnectionService {
         static final String KEY_HAS_VIDEO = "hasVideo";
 
         /**
-         * Called when system wants to disconnect the call.
+         * Called when system wants to disconnect the call, for example when
+         * the call button of a Bluetooth headset is pressed. The JavaScript
+         * side either toggles the audio mute of the joined conference and
+         * keeps the call, or ends it with 'endCall', which removes the
+         * Connection.
          *
          * {@inheritDoc}
          */
@@ -360,11 +364,6 @@ public class ConnectionService extends android.telecom.ConnectionService {
             RNConnectionService.getInstance().emitEvent(
                     "org.jitsi.meet:features/connection_service#disconnect",
                     data);
-            // The JavaScript side will not go back to the native with
-            // 'endCall', so the Connection must be removed immediately.
-            setConnectionDisconnected(
-                    getCallUUID(),
-                    new DisconnectCause(DisconnectCause.LOCAL));
         }
 
         /**
