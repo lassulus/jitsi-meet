@@ -274,37 +274,13 @@ function _conferenceWillJoin({ dispatch, getState }: IStore, next: Function, act
 
     const { conference } = action;
     const state = getState();
-    const { callHandle, callUUID } = state['features/base/config'];
-    const url = getInviteURL(state);
-    const handle = callHandle || url.toString();
-    const hasVideo = !isVideoMutedByLowBandwidthMode(state);
 
     // If we already have a callUUID set, don't start a new call.
     if (conference.callUUID) {
         return result;
     }
 
-    // When assigning the callUUID, do so in upper case, since iOS will return
-    // it upper-cased.
-    conference.callUUID = (callUUID || uuidv4()).toUpperCase();
-
-    CallIntegration.startCall(conference.callUUID, handle, hasVideo)
-        .then(() => {
-            const displayName = getConferenceName(state);
-
-            CallIntegration.updateCall(
-                conference.callUUID,
-                {
-                    displayName,
-                    hasVideo
-                });
-
-            // iOS 13 doesn't like the mute state to be false before the call is started
-            // so delay it until the conference was joined.
-            if (Platform.OS !== 'ios') {
-                _updateCallIntegrationMuted(conference, state);
-            }
-        })
+    _startCall(conference, state, state['features/base/config'].callUUID)
         .catch((error: any) => {
             // Currently this error codes are emitted only by Android.
             //
@@ -333,6 +309,48 @@ function _conferenceWillJoin({ dispatch, getState }: IStore, next: Function, act
         });
 
     return result;
+}
+
+/**
+ * Starts the outgoing call of a conference with CallKit / ConnectionService
+ * and assigns its callUUID to the conference.
+ *
+ * @param {Object} conference - The conference for which the call is started.
+ * @param {Object} state - The redux store state.
+ * @param {string} [callUUID] - The UUID of the call. A new one is generated
+ * if not given.
+ * @private
+ * @returns {Promise} Resolved once the call was started.
+ */
+function _startCall(conference: IJitsiConference, state: IReduxState, callUUID?: string): Promise<void> {
+    const { callHandle } = state['features/base/config'];
+    const url = getInviteURL(state);
+    const handle = callHandle || url.toString();
+    const hasVideo = !isVideoMutedByLowBandwidthMode(state);
+
+    // When assigning the callUUID, do so in upper case, since iOS will return
+    // it upper-cased.
+    const uuid = (callUUID || uuidv4()).toUpperCase();
+
+    conference.callUUID = uuid;
+
+    return CallIntegration.startCall(uuid, handle, hasVideo)
+        .then(() => {
+            const displayName = getConferenceName(state);
+
+            CallIntegration.updateCall(
+                uuid,
+                {
+                    displayName,
+                    hasVideo
+                });
+
+            // iOS 13 doesn't like the mute state to be false before the call is started
+            // so delay it until the conference was joined.
+            if (Platform.OS !== 'ios') {
+                _updateCallIntegrationMuted(conference, state);
+            }
+        });
 }
 
 /**
