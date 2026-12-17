@@ -123,12 +123,6 @@ export class App extends AbstractApp<IProps> {
             logger.info('Disabling CallKit because this is a simulator');
         }
 
-        // Disable Android ConnectionService by default.
-        if (Platform.OS === 'android' && typeof callIntegrationEnabled === 'undefined') {
-            flags[CALL_INTEGRATION_ENABLED] = false;
-            callIntegrationEnabled = false;
-        }
-
         // We set these early enough so then we avoid any unnecessary re-renders.
         dispatch?.(updateFlags(flags));
 
