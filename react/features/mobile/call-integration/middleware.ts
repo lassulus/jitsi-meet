@@ -380,11 +380,13 @@ function _handleConnectionServiceFailure(state: IReduxState) {
 }
 
 /**
- * Handles ConnectionService's event {@code disconnect}: the system asks to end
- * the call, for example because the call button of a Bluetooth headset was
- * pressed. While the conference is joined, the local audio mute is toggled
- * like with the toolbar's mute button and the call is kept. Otherwise the call
- * is ended.
+ * Handles ConnectionService's event {@code disconnect}: the system asked to
+ * end the call, for example because the call button of a Bluetooth headset
+ * was pressed, and the native side has already disconnected it. While the
+ * conference is joined, the local audio mute is toggled like with the
+ * toolbar's mute button and a new call is started for the conference, so that
+ * the headset is back in a call for its next button press. Otherwise the
+ * conference is left.
  *
  * @param {Object} event - The details of the ConnectionService event
  * {@code disconnect}.
@@ -403,11 +405,24 @@ function _onPerformDisconnectAction({ callUUID }: { callUUID: string; }) {
             dispatch(muteLocal(!muted, MEDIA_TYPE.AUDIO));
         }
 
+        const newCall = _startCall(conference, getState());
+        const newCallUUID = conference.callUUID;
+
+        newCall
+            .then(() => {
+                // The conference may have been left while the call was being started.
+                if (conference.callUUID !== newCallUUID) {
+                    CallIntegration.endCall(newCallUUID);
+
+                    return;
+                }
+
+                return CallIntegration.reportConnectedOutgoingCall(newCallUUID);
+            })
+            .catch(() => _handleConnectionServiceFailure(getState()));
+
         return;
     }
-
-    // The native side keeps the call until it is ended explicitly.
-    CallIntegration.endCall(callUUID);
 
     const currentConference = getCurrentConference(state);
 
