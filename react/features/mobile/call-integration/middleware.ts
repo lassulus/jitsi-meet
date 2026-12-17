@@ -43,6 +43,15 @@ const { AudioMode } = NativeModules;
 const CallIntegration = CallKit || ConnectionService;
 
 /**
+ * How long to wait, after the system disconnected the call of a joined
+ * conference, before a new call is started for it. A Bluetooth headset that
+ * sees the new call while it is still ending the old one (it closes the audio
+ * connection only some hundred milliseconds after the call ended) may treat
+ * itself as idle and stop sending its call button presses.
+ */
+const RESTART_CALL_DELAY = 1500;
+
+/**
  * Middleware that captures system actions and hooks up CallKit.
  *
  * @param {Store} store - The redux store.
@@ -384,9 +393,9 @@ function _handleConnectionServiceFailure(state: IReduxState) {
  * end the call, for example because the call button of a Bluetooth headset
  * was pressed, and the native side has already disconnected it. While the
  * conference is joined, the local audio mute is toggled like with the
- * toolbar's mute button and a new call is started for the conference, so that
- * the headset is back in a call for its next button press. Otherwise the
- * conference is left.
+ * toolbar's mute button and, after {@link RESTART_CALL_DELAY}, a new call is
+ * started for the conference, so that the headset is back in a call for its
+ * next button press. Otherwise the conference is left.
  *
  * @param {Object} event - The details of the ConnectionService event
  * {@code disconnect}.
@@ -405,21 +414,33 @@ function _onPerformDisconnectAction({ callUUID }: { callUUID: string; }) {
             dispatch(muteLocal(!muted, MEDIA_TYPE.AUDIO));
         }
 
-        const newCall = _startCall(conference, getState());
-        const newCallUUID = conference.callUUID;
+        // The native side has already disconnected the call.
+        delete conference.callUUID;
 
-        newCall
-            .then(() => {
-                // The conference may have been left while the call was being started.
-                if (conference.callUUID !== newCallUUID) {
-                    CallIntegration.endCall(newCallUUID);
+        setTimeout(() => {
+            const conferenceState = getState()['features/base/conference'];
 
-                    return;
-                }
+            // The conference may have been left during the wait.
+            if (conferenceState.conference !== conference || conferenceState.leaving === conference) {
+                return;
+            }
 
-                return CallIntegration.reportConnectedOutgoingCall(newCallUUID);
-            })
-            .catch(() => _handleConnectionServiceFailure(getState()));
+            const newCall = _startCall(conference, getState());
+            const newCallUUID = conference.callUUID;
+
+            newCall
+                .then(() => {
+                    // The conference may have been left while the call was being started.
+                    if (conference.callUUID !== newCallUUID) {
+                        CallIntegration.endCall(newCallUUID);
+
+                        return;
+                    }
+
+                    return CallIntegration.reportConnectedOutgoingCall(newCallUUID);
+                })
+                .catch(() => _handleConnectionServiceFailure(getState()));
+        }, RESTART_CALL_DELAY);
 
         return;
     }
